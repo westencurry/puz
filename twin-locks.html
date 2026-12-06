@@ -1,0 +1,608 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Twin Locks"><title>Twin Locks</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Inter:wght@400;600&display=swap">
+<style>
+/* Layout: one-screen app. Top: room pips + clock. Middle: this player's half of the puzzle. Bottom: hint bar. */
+:root{
+  --bg:#0d1117; --panel:#151b23; --panel2:#1c242f; --line:#2b3542;
+  --fg:#e9edf2; --mut:#93a0ae; --accent:#f0b429; --good:#4cc38a; --bad:#f0616d; --blue:#58a6ff;
+  --w-red:#e5484d; --w-blue:#3e8bff; --w-yellow:#f5c842; --w-white:#e9edf2; --w-black:#05070a;
+  --display:'Chakra Petch','Avenir Next Condensed','Arial Narrow',sans-serif;
+  --body:'Inter',-apple-system,system-ui,sans-serif;
+  color-scheme:dark;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 var(--body);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  -webkit-tap-highlight-color:transparent;overflow:hidden}
+.screen{max-width:520px;margin:0 auto;height:100%;display:flex;flex-direction:column;gap:12px;padding-block:12px;position:relative}
+.screen[hidden]{display:none}
+h1,h2,h3{font-family:var(--display);margin:0;letter-spacing:.02em;text-wrap:balance}
+h1{font-size:40px;line-height:1.05}
+h2{font-size:24px}
+h3{font-size:13px;text-transform:uppercase;letter-spacing:.12em;color:var(--mut);font-weight:500}
+p{margin:0}
+.mut{color:var(--mut);font-size:14px}
+.lead{color:var(--fg)}
+.btn{font:600 16px/1 var(--body);min-height:52px;padding:0 18px;border-radius:10px;border:1px solid var(--line);
+  background:var(--panel2);color:var(--fg);cursor:pointer;touch-action:manipulation;width:100%}
+.btn.pri{background:var(--accent);color:#14100a;border-color:var(--accent)}
+.btn.ghost{background:transparent}
+.btn.sm{min-height:36px;width:auto;font-size:13px;padding:0 12px}
+.btn:disabled{opacity:.45}
+.btn:focus-visible,.key:focus-visible,.sw:focus-visible,.wire:focus-visible,.hold:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+textarea,input{width:100%;font:14px/1.4 ui-monospace,Menlo,monospace;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:10px}
+textarea{height:84px;resize:none}
+.stack{display:flex;flex-direction:column;gap:12px}
+.grow{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:14px;padding-bottom:4px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.step{display:flex;gap:10px;align-items:flex-start}
+.step b{font-family:var(--display);color:var(--accent);min-width:1.2em}
+
+/* top bar */
+.top{display:flex;align-items:center;gap:12px}
+.pips{flex:1;display:flex;gap:6px}
+.pip{flex:1;height:6px;border-radius:3px;background:var(--line)}
+.pip.on{background:var(--accent)}.pip.done{background:var(--good)}
+.clock{font:700 22px/1 var(--display);font-variant-numeric:tabular-nums;min-width:3.6ch;text-align:right}
+.sub{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.badge{font:700 12px/1 var(--display);letter-spacing:.1em;text-transform:uppercase;padding:6px 9px;border-radius:6px;background:var(--blue);color:#06121f}
+.badge.b{background:var(--accent);color:#14100a}
+.where{flex:1;color:var(--mut);font-size:14px;min-width:0}
+.bar{display:flex;gap:10px}
+.hintbox{border:1px dashed var(--accent);border-radius:10px;padding:10px 12px;font-size:14px}
+.hintbox b{color:var(--accent);margin-right:6px}
+
+/* glyphs */
+.glyphs{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.glyphs span{font:700 52px/1 var(--display);min-width:72px;text-align:center;padding:16px 8px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.glyphs.word span{min-width:48px;padding:14px 6px;font-size:40px;letter-spacing:0}
+.tbl{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.tbl div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center}
+.tbl b{display:block;font:700 30px/1.1 var(--display)}
+.tbl i{font:700 20px/1.2 var(--display);font-style:normal;color:var(--accent)}
+.entry{display:flex;gap:8px;justify-content:center}
+.entry span{width:48px;height:56px;display:grid;place-items:center;font:700 28px/1 var(--display);background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.key{min-height:52px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--fg);font:700 22px/1 var(--display);touch-action:manipulation}
+.key.alt{font-size:14px;color:var(--mut)}
+.key:active,.sw:active,.btn:active{transform:translateY(1px);filter:brightness(1.15)}
+
+/* wires */
+.wires{display:flex;flex-direction:column;gap:10px}
+.wire{display:flex;align-items:center;gap:12px;min-height:56px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--fg);touch-action:manipulation}
+.wire em{font:700 16px/1 var(--display);font-style:normal;color:var(--mut);width:1.2em}
+.wire .line{flex:1;height:12px;border-radius:6px;background:var(--c);box-shadow:0 0 0 1px rgba(255,255,255,.25)}
+.wire b{width:5.5em;text-align:right;font:500 13px/1 var(--display);text-transform:uppercase;letter-spacing:.1em;color:var(--mut)}
+.rules{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px}
+.rules li::marker{color:var(--accent);font-weight:700}
+
+/* maze */
+.mazewrap{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px}
+.mazewrap svg{display:block;width:100%;max-width:340px;margin:0 auto;height:auto}
+.mazewrap line{stroke:var(--fg);stroke-width:3;stroke-linecap:round}
+.dpad{display:grid;grid-template-columns:repeat(3,72px);grid-template-rows:repeat(2,64px);gap:8px;justify-content:center}
+.dpad .key{font-size:26px}
+.dpad .u{grid-column:2}.dpad .l{grid-column:1;grid-row:2}.dpad .d{grid-column:2;grid-row:2}.dpad .r{grid-column:3;grid-row:2}
+
+/* sync */
+.sws{display:flex;gap:8px}
+.sw,.p{flex:1;min-height:64px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--mut);font:700 16px/1 var(--display);letter-spacing:.08em;touch-action:manipulation;display:grid;place-items:center}
+.sw.on,.p.on{background:var(--accent);color:#14100a;border-color:var(--accent)}
+.p{background:var(--panel);min-height:48px}
+.p.on{background:var(--blue);border-color:var(--blue);color:#06121f}
+.hold{position:relative;overflow:hidden;min-height:92px;border-radius:12px;border:2px solid var(--accent);background:var(--panel);color:var(--fg);
+  font:700 20px/1 var(--display);letter-spacing:.06em;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.hold::after{content:"";position:absolute;inset:0;background:var(--good);opacity:.55;transform:scaleX(0);transform-origin:left}
+.hold.held{background:var(--panel2)}
+.hold.charging::after{animation:charge 1.5s linear forwards}
+@keyframes charge{to{transform:scaleX(1)}}
+.hold span{position:relative;z-index:1}
+
+/* overlays + toast */
+.solved{position:absolute;inset:0;background:rgba(13,17,23,.92);display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;z-index:5}
+.solved .tick{width:84px;height:84px;border-radius:50%;background:var(--good);color:#04140c;display:grid;place-items:center;font:700 48px/1 var(--display)}
+.overlay{position:fixed;inset:0;background:rgba(13,17,23,.96);z-index:9;display:flex;align-items:center;justify-content:center;padding:24px}
+.overlay[hidden]{display:none}
+.overlay>div{max-width:360px;display:flex;flex-direction:column;gap:12px;text-align:center}
+#toast{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);
+  padding:10px 16px;border-radius:999px;font-weight:600;font-size:14px;z-index:8;opacity:0;pointer-events:none;transition:opacity .2s;white-space:nowrap}
+#toast.show{opacity:1}
+#toast.bad{border-color:var(--bad);color:var(--bad)}
+#toast.good{border-color:var(--good);color:var(--good)}
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.stats div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;text-align:center}
+.stats b{display:block;font:700 22px/1.2 var(--display);font-variant-numeric:tabular-nums}
+.stats span{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.08em}
+@media (prefers-reduced-motion:reduce){.hold.charging::after{animation-duration:.01s}}
+</style>
+
+<section id="s-home" class="screen">
+  <div class="grow">
+    <div class="stack" style="margin-top:6vh">
+      <h3>Two players, five locked rooms</h3>
+      <h1>Twin Locks</h1>
+      <p class="lead">Each of you sees half of every puzzle. Talk it through, in person or on a call, to open the next door.</p>
+    </div>
+  </div>
+  <div class="stack">
+    <p id="net-note" class="mut" hidden>Two-phone play is not available in this view. Practice mode works here.</p>
+    <button id="b-host" class="btn pri">Create a room</button>
+    <button id="b-join" class="btn">Join a friend's room</button>
+    <button id="b-solo" class="btn ghost">Practice on this phone</button>
+  </div>
+</section>
+
+<section id="s-host" class="screen" hidden>
+  <div class="grow">
+    <h2>Invite your partner</h2>
+    <div class="card stack">
+      <div class="step"><b>1</b><p>Send this link to your partner. Both phones need internet.</p></div>
+      <textarea id="h-link" readonly aria-label="Invite link"></textarea>
+      <div class="bar"><button id="h-share" class="btn pri">Share link</button><button id="h-copy" class="btn">Copy</button></div>
+    </div>
+    <div class="card stack">
+      <div class="step"><b>2</b><p>They open it and get a reply code. Paste that code here.</p></div>
+      <textarea id="h-reply" placeholder="Paste reply code" aria-label="Reply code"></textarea>
+      <button id="h-go" class="btn pri">Connect</button>
+    </div>
+    <p id="h-status" class="mut" role="status"></p>
+  </div>
+  <button class="btn ghost back">Back</button>
+</section>
+
+<section id="s-join" class="screen" hidden>
+  <div class="grow">
+    <h2>Join a room</h2>
+    <div id="j-paste" class="card stack">
+      <p>Paste the invite link or code from your partner.</p>
+      <textarea id="j-in" placeholder="Paste invite" aria-label="Invite link or code"></textarea>
+      <button id="j-go" class="btn pri">Join</button>
+    </div>
+    <div id="j-out" class="card stack" hidden>
+      <div class="step"><b>2</b><p>Send this reply code back to your partner. Keep this page open.</p></div>
+      <textarea id="j-reply" readonly aria-label="Reply code"></textarea>
+      <div class="bar"><button id="j-share" class="btn pri">Share reply</button><button id="j-copy" class="btn">Copy</button></div>
+    </div>
+    <p id="j-status" class="mut" role="status"></p>
+  </div>
+  <button class="btn ghost back">Back</button>
+</section>
+
+<section id="s-game" class="screen" hidden></section>
+
+<div id="dc" class="overlay" hidden><div>
+  <h2>Connection lost</h2>
+  <p class="mut">The other phone dropped out. Check both are online, then start a new room.</p>
+  <button id="dc-back" class="btn pri">Back to menu</button>
+</div></div>
+<div id="toast" role="status"></div>
+
+<script>
+(()=>{
+'use strict';
+const $=(s,r=document)=>r.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const rnd=n=>Math.random()*n|0;
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=rnd(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
+const fmt=ms=>{const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const A=o=>`data-a='${JSON.stringify(o)}'`;
+const onoff=v=>v?'ON':'OFF';
+const local={ans:'',holding:false};
+
+/* ---------- Rooms ---------- */
+const SYM=['▲','●','■','◆','★','✚','▼','◀'];
+
+function initGlyph(){
+  const dig=shuffle([0,1,2,3,4,5,6,7,8,9]).slice(0,8);
+  const code=shuffle([0,1,2,3,4,5,6,7]).slice(0,4);
+  return {dig,code,ans:code.map(i=>dig[i]).join(''),ent:''};
+}
+function actGlyph(R,role,a){
+  if(role!=='B')return;
+  if(a.k==='clear'){R.ent='';return}
+  if(a.k==='key'&&R.ent.length<4){
+    R.ent+=String(a.d);
+    if(R.ent.length===4){
+      if(R.ent===R.ans)return {solved:true,msg:'Seal released',kind:'good'};
+      R.ent='';return {pen:15,msg:'Wrong code'};
+    }
+  }
+}
+function viewGlyph(role,R){
+  if(role==='A')return `<p class="lead">Read these glyphs to your partner, left to right. Only they can decode them.</p>
+    <div class="glyphs">${R.code.map(i=>`<span>${SYM[i]}</span>`).join('')}</div>`;
+  return `<p class="lead">Your partner will read four glyphs. Find each one in the table and type its number.</p>
+    <div class="tbl">${SYM.map((g,i)=>`<div><b>${g}</b><i>${R.dig[i]}</i></div>`).join('')}</div>
+    <div class="entry">${[0,1,2,3].map(i=>`<span>${R.ent[i]!==undefined?R.ent[i]:'·'}</span>`).join('')}</div>
+    <div class="keys">${[1,2,3,4,5,6,7,8,9].map(d=>`<button class="key" ${A({k:'key',d})}>${d}</button>`).join('')}
+      <button class="key alt" ${A({k:'clear'})}>Clear</button><button class="key" ${A({k:'key',d:0})}>0</button><span></span></div>`;
+}
+const hGlyph=(R,l)=>l<1?'Player A reads the glyphs in order. Player B finds each glyph in the table and types its number.':`The first number is ${R.ans[0]} and the second is ${R.ans[1]}.`;
+
+const WC=['red','blue','yellow','white','black'];
+const wireAns=w=>{
+  if(!w.includes('red'))return 1;
+  if(w[4]==='white')return 4;
+  if(w.filter(c=>c==='blue').length>1)return w.lastIndexOf('blue');
+  return 0;
+};
+function initWires(){const w=Array.from({length:5},()=>WC[rnd(5)]);return {w,ans:wireAns(w)}}
+function actWires(R,role,a){
+  if(role!=='A'||a.k!=='cut')return;
+  if(a.i===R.ans)return {solved:true,msg:'Wire cut',kind:'good'};
+  Object.assign(R,initWires());
+  return {pen:20,msg:'Wrong wire, panel reset'};
+}
+function viewWires(role,R){
+  if(role==='A')return `<p class="lead">Tell your partner the wire colors from top to bottom. When they say which one to cut, tap it. A wrong cut resets the panel.</p>
+    <div class="wires">${R.w.map((c,i)=>`<button class="wire" style="--c:var(--w-${c})" ${A({k:'cut',i})}><em>${i+1}</em><span class="line"></span><b>${c}</b></button>`).join('')}</div>`;
+  return `<p class="lead">Your partner sees the wire panel. Ask for the colors from top to bottom, then follow the first rule that matches.</p>
+    <ol class="rules">
+      <li>If there are no red wires, cut wire 2.</li>
+      <li>Otherwise, if the last wire is white, cut wire 5.</li>
+      <li>Otherwise, if there is more than one blue wire, cut the last blue wire.</li>
+      <li>Otherwise, cut wire 1.</li>
+    </ol><p class="mut">Wires are counted from the top.</p>`;
+}
+const hWires=(R,l)=>l<1?'Player B: go through the rules in order and stop at the first one that matches the wires.':`Cut wire ${R.ans+1}.`;
+
+const DIRS={N:[0,-1,1,4],E:[1,0,2,8],S:[0,1,4,1],W:[-1,0,8,2]};
+const MV={N:'up',E:'right',S:'down',W:'left'};
+function initMaze(){
+  const n=6,open=Array(n*n).fill(0),seen=Array(n*n).fill(false),st=[0];seen[0]=true;
+  const D=Object.values(DIRS);
+  while(st.length){
+    const c=st[st.length-1],x=c%n,y=(c/n)|0;
+    const nb=D.map(d=>[x+d[0],y+d[1],d]).filter(([nx,ny])=>nx>=0&&ny>=0&&nx<n&&ny<n&&!seen[ny*n+nx]);
+    if(!nb.length){st.pop();continue}
+    const [nx,ny,d]=nb[rnd(nb.length)];
+    open[c]|=d[2];open[ny*n+nx]|=d[3];seen[ny*n+nx]=true;st.push(ny*n+nx);
+  }
+  return {n,open,pos:[0,0],trail:['0,0'],bumps:0};
+}
+function actMaze(R,role,a){
+  if(role!=='B'||a.k!=='mv')return;
+  const d=DIRS[a.d];if(!d)return;
+  const c=R.pos[1]*R.n+R.pos[0];
+  if(!(R.open[c]&d[2])){R.bumps++;return {msg:'Wall',kind:'soft'}}
+  R.pos=[R.pos[0]+d[0],R.pos[1]+d[1]];
+  const k=R.pos.join(',');if(!R.trail.includes(k))R.trail.push(k);
+  if(R.pos[0]===R.n-1&&R.pos[1]===R.n-1)return {solved:true,msg:'Found the exit',kind:'good'};
+}
+function mazePath(R){
+  const n=R.n,start=R.pos[1]*n+R.pos[0],goal=n*n-1,prev={[start]:null},q=[start];
+  while(q.length){
+    const c=q.shift();if(c===goal)break;
+    for(const nm in DIRS){
+      const [dx,dy,bit]=DIRS[nm];
+      if(R.open[c]&bit){const k=((c/n|0)+dy)*n+(c%n)+dx;if(!(k in prev)){prev[k]=[c,nm];q.push(k)}}
+    }
+  }
+  const path=[];let c=goal;while(prev[c]){path.unshift(prev[c][1]);c=prev[c][0]}
+  return path;
+}
+function mazeSvg(R,walls){
+  const n=R.n,c=44,p=6,W=n*c+p*2;let s='';
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+    const o=R.open[y*n+x],X=p+x*c,Y=p+y*c;
+    if(!walls&&R.trail.includes(x+','+y))s+=`<rect x="${X+3}" y="${Y+3}" width="${c-6}" height="${c-6}" rx="6" fill="var(--panel2)"/>`;
+    if(walls){
+      if(!(o&1))s+=`<line x1="${X}" y1="${Y}" x2="${X+c}" y2="${Y}"/>`;
+      if(!(o&4))s+=`<line x1="${X}" y1="${Y+c}" x2="${X+c}" y2="${Y+c}"/>`;
+      if(!(o&8))s+=`<line x1="${X}" y1="${Y}" x2="${X}" y2="${Y+c}"/>`;
+      if(!(o&2))s+=`<line x1="${X+c}" y1="${Y}" x2="${X+c}" y2="${Y+c}"/>`;
+    }
+  }
+  if(!walls){
+    for(let i=0;i<=n;i++)s+=`<line x1="${p+i*c}" y1="${p}" x2="${p+i*c}" y2="${p+n*c}" style="stroke:var(--line);stroke-width:1"/><line x1="${p}" y1="${p+i*c}" x2="${p+n*c}" y2="${p+i*c}" style="stroke:var(--line);stroke-width:1"/>`;
+  }
+  if(walls)s+=`<rect x="${p+(n-1)*c+10}" y="${p+(n-1)*c+10}" width="${c-20}" height="${c-20}" rx="4" fill="var(--accent)"/>`;
+  s+=`<circle cx="${p+R.pos[0]*c+c/2}" cy="${p+R.pos[1]*c+c/2}" r="${c/4}" fill="var(--blue)"/>`;
+  return `<svg viewBox="0 0 ${W} ${W}" role="img" aria-label="${walls?'Maze map':'Your trail'}">${s}</svg>`;
+}
+function viewMaze(role,R){
+  if(role==='A')return `<p class="lead">You can see the map. Your partner is the blue dot and the exit is the gold square. Guide them with up, down, left and right.</p>
+    <div class="mazewrap">${mazeSvg(R,true)}</div>`;
+  return `<p class="lead">You are in the dark. Your partner can see the maze, so follow their directions. Walls stop you.</p>
+    <div class="mazewrap">${mazeSvg(R,false)}</div>
+    <div class="dpad"><button class="key u" aria-label="Up" ${A({k:'mv',d:'N'})}>↑</button><button class="key l" aria-label="Left" ${A({k:'mv',d:'W'})}>←</button><button class="key d" aria-label="Down" ${A({k:'mv',d:'S'})}>↓</button><button class="key r" aria-label="Right" ${A({k:'mv',d:'E'})}>→</button></div>
+    <p class="mut" style="text-align:center">Walls hit: ${R.bumps}</p>`;
+}
+const hMaze=(R,l)=>l<1?'Player A: give one or two steps at a time and wait for confirmation. Player B: say when you hit a wall.':`Next moves: ${mazePath(R).slice(0,4).map(n=>MV[n]).join(', ')}.`;
+
+function initSync(){
+  let t;
+  do{t={A:Array.from({length:4},()=>rnd(2)),B:Array.from({length:4},()=>rnd(2))}}while(t.A.concat(t.B).every(v=>!v));
+  return {sw:{A:[0,0,0,0],B:[0,0,0,0]},tgt:t,hold:{A:false,B:false},ch:false};
+}
+function actSync(R,role,a,ctx){
+  const wasBoth=R.hold.A&&R.hold.B;
+  if(a.k==='sw')R.sw[role][a.i]^=1;
+  else if(a.k==='hold')R.hold[role]=!!a.on;
+  else return;
+  const ok=()=>R.hold.A&&R.hold.B&&R.sw.A.join()===R.tgt.A.join()&&R.sw.B.join()===R.tgt.B.join();
+  if(ok()){if(!R.ch){R.ch=true;ctx.later(1500,ok)}}
+  else if(R.ch){R.ch=false;ctx.cancel()}
+  if(!wasBoth&&R.hold.A&&R.hold.B&&!R.ch)return {msg:'Switch pattern is off',kind:'soft'};
+}
+function viewSync(role,R){
+  const me=role,ot=role==='A'?'B':'A';
+  return `<p class="lead">You flip your own switches. Your screen shows what your partner's switches must be, so tell them. When both sides are right, hold the button at the same time.</p>
+    <h3>Your switches</h3>
+    <div class="sws">${R.sw[me].map((v,i)=>`<button class="sw ${v?'on':''}" aria-label="Switch ${i+1}" ${A({k:'sw',i})}>${onoff(v)}</button>`).join('')}</div>
+    <h3>Tell Player ${ot} to set</h3>
+    <div class="sws">${R.tgt[ot].map(v=>`<span class="p ${v?'on':''}">${onoff(v)}</span>`).join('')}</div>
+    <button id="holdbtn" class="hold ${R.hold[me]?'held':''} ${R.ch?'charging':''}"><span>Hold together</span></button>
+    <p class="mut" style="text-align:center">Player ${ot} is ${R.hold[ot]?'holding':'not holding'}</p>`;
+}
+const hSync=(R,l)=>l<1?'Each screen shows the pattern for your partner’s switches. Tell them what to set, then both hold the button.':`Player A’s switches: ${R.tgt.A.map(onoff).join(', ')}. Player B’s switches: ${R.tgt.B.map(onoff).join(', ')}.`;
+
+const WORDS=['VAULT','SIGNAL','LANTERN','ESCAPE','COMPASS','HIDDEN','TUNNEL','ANCHOR'];
+function initCipher(){
+  const word=WORDS[rnd(WORDS.length)],s=1+rnd(9);
+  const enc=[...word].map(c=>String.fromCharCode((c.charCodeAt(0)-65+s)%26+65)).join('');
+  return {word,s,enc};
+}
+function actCipher(R,role,a){
+  if(role!=='A'||a.k!=='guess')return;
+  if(String(a.v||'').trim().toUpperCase()===R.word)return {solved:true,msg:'Door open',kind:'good'};
+  return {pen:15,msg:'Wrong word'};
+}
+function viewCipher(role,R){
+  if(role==='A')return `<p class="lead">Read the coded word to your partner. They know the shift. Type the real word they give you.</p>
+    <div class="glyphs word">${[...R.enc].map(c=>`<span>${c}</span>`).join('')}</div>
+    <input id="ans" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="12" placeholder="Real word" aria-label="Real word" value="${esc(local.ans)}">
+    <button class="btn pri" ${A({k:'guess'})}>Try word</button>`;
+  const rows=[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((c,i)=>`<div><b>${c}</b><i>${String.fromCharCode((i-R.s+26)%26+65)}</i></div>`).join('');
+  return `<p class="lead">Your partner has a coded word. The shift is <b style="color:var(--accent)">${R.s}</b>: each coded letter becomes the letter ${R.s} places earlier. Look each one up and tell them the real word.</p>
+    <div class="tbl" style="grid-template-columns:repeat(6,1fr)">${rows}</div>
+    <p class="mut">Top letter is coded. Bottom letter is real.</p>`;
+}
+const hCipher=(R,l)=>l<1?'Player B has the shift. Each coded letter moves back that many places in the alphabet.':`The word starts with ${R.word[0]}.`;
+
+const ROOMS=[
+  {name:'Door Seal',init:initGlyph,act:actGlyph,view:viewGlyph,hint:hGlyph},
+  {name:'Wire Panel',init:initWires,act:actWires,view:viewWires,hint:hWires},
+  {name:'Dark Corridor',init:initMaze,act:actMaze,view:viewMaze,hint:hMaze},
+  {name:'Twin Switches',init:initSync,act:actSync,view:viewSync,hint:hSync},
+  {name:'Cipher Vault',init:initCipher,act:actCipher,view:viewCipher,hint:hCipher}
+];
+
+/* ---------- Host (authoritative game state) ---------- */
+const Host={
+  G:null,tim:null,
+  start(){
+    clearTimeout(this.tim);
+    this.G={room:0,R:ROOMS[0].init(),t0:performance.now(),penalty:0,hints:0,hintN:0,hintText:'',fk:0,flash:null,done:false,final:0,solved:false,ver:0};
+    this.bc();
+  },
+  el(){const G=this.G;return G.done?G.final:performance.now()-G.t0+G.penalty*1000},
+  bc(){
+    const G=this.G;
+    const s={room:G.room,R:G.R,pen:G.penalty,hints:G.hints,hintText:G.hintText,flash:G.flash,done:G.done,solved:G.solved,el:this.el(),v:++G.ver};
+    applySnap(JSON.parse(JSON.stringify(s)));
+    if(Net.mode==='host')Net.send({t:'s',s});
+  },
+  flash(msg,kind,pen){const G=this.G;G.flash={k:++G.fk,msg:msg+(pen?` +${pen}s`:''),kind:kind||'bad'}},
+  solveRoom(){
+    const G=this.G;G.solved=true;this.bc();
+    clearTimeout(this.tim);
+    this.tim=setTimeout(()=>this.next(),1800);
+  },
+  next(){
+    const G=this.G;G.solved=false;G.room++;G.hintN=0;G.hintText='';
+    if(G.room>=ROOMS.length){G.done=true;G.final=performance.now()-G.t0+G.penalty*1000;G.room=ROOMS.length-1}
+    else G.R=ROOMS[G.room].init();
+    this.bc();
+  },
+  act(role,a){
+    const G=this.G;if(!G||G.done||G.solved)return;
+    if(a.k==='hint'){
+      if(G.hintN<2){G.penalty+=30;G.hints++;G.hintN++;this.flash('Hint','soft',30)}
+      G.hintText=ROOMS[G.room].hint(G.R,Math.min(G.hintN-1,1));
+      return this.bc();
+    }
+    const ctx={
+      later:(ms,fn)=>{clearTimeout(this.tim);this.tim=setTimeout(()=>{if(fn())this.solveRoom();else{G.R.ch=false;this.bc()}},ms)},
+      cancel:()=>clearTimeout(this.tim)
+    };
+    const res=ROOMS[G.room].act(G.R,role,a,ctx)||{};
+    if(res.pen)G.penalty+=res.pen;
+    if(res.msg)this.flash(res.msg,res.kind,res.pen);
+    if(res.solved)return this.solveRoom();
+    this.bc();
+  }
+};
+
+/* ---------- Networking: WebRTC data channel, no server ---------- */
+const HAS_RTC=typeof RTCPeerConnection!=='undefined';
+const Net={mode:null,dc:null,pc:null,seen:0,
+  send(m){if(this.dc&&this.dc.readyState==='open')try{this.dc.send(JSON.stringify(m))}catch(e){}}};
+let me='A',S=null,gotBest=false;
+
+async function pack(obj){
+  let bytes=new TextEncoder().encode(JSON.stringify(obj)),pre='r';
+  if(typeof CompressionStream!=='undefined'){
+    const cs=new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    bytes=new Uint8Array(await new Response(cs).arrayBuffer());pre='z';
+  }
+  let bin='';bytes.forEach(b=>bin+=String.fromCharCode(b));
+  return pre+btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+async function unpack(str){
+  str=String(str).replace(/\s+/g,'');
+  const m=str.match(/#[ja]=(.+)$/);if(m)str=m[1];
+  const pre=str[0];let b=str.slice(1).replace(/-/g,'+').replace(/_/g,'/');
+  while(b.length%4)b+='=';
+  let bytes=Uint8Array.from(atob(b),c=>c.charCodeAt(0));
+  if(pre==='z'){
+    const ds=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    bytes=new Uint8Array(await new Response(ds).arrayBuffer());
+  }else if(pre!=='r')throw new Error('bad code');
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+const gathered=pc=>new Promise(res=>{
+  if(pc.iceGatheringState==='complete')return res();
+  const to=setTimeout(res,4000);
+  pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(to);res()}});
+});
+function newPC(){
+  const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
+  pc.onconnectionstatechange=()=>{
+    if(pc.connectionState==='failed'){
+      const msg='Could not connect. Make sure both phones are online. Switching one phone to cellular often helps.';
+      $('#h-status').textContent=msg;$('#j-status').textContent=msg;
+    }
+  };
+  Net.pc=pc;return pc;
+}
+function wireDC(dc,who){
+  Net.dc=dc;
+  dc.onopen=()=>{
+    Net.seen=performance.now();
+    if(who==='host'){Net.mode='host';me='A';show('s-game');Host.start()}
+    else{Net.mode='guest';me='B';show('s-game');$('#s-game').innerHTML='<div class="grow"><h2>Connected</h2><p class="mut">Waiting for the host to start…</p></div>'}
+  };
+  dc.onmessage=e=>{
+    Net.seen=performance.now();
+    let m;try{m=JSON.parse(e.data)}catch(_){return}
+    if(m.t==='s'&&Net.mode==='guest')applySnap(m.s);
+    else if(m.t==='act'&&Net.mode==='host')Host.act('B',m.a);
+    else if(m.t==='restart'&&Net.mode==='host')Host.start();
+  };
+  dc.onclose=lost;
+}
+function lost(){if(Net.mode==='host'||Net.mode==='guest')$('#dc').hidden=false}
+setInterval(()=>{
+  if(Net.mode==='host'||Net.mode==='guest'){
+    Net.send({t:'pg'});
+    if(performance.now()-Net.seen>12000)lost();
+  }
+},3000);
+
+async function hostCreate(){
+  show('s-host');$('#h-link').value='Making your invite…';$('#h-status').textContent='';
+  try{
+    const pc=newPC(),dc=pc.createDataChannel('g');wireDC(dc,'host');
+    await pc.setLocalDescription(await pc.createOffer());await gathered(pc);
+    const code=await pack({type:'offer',sdp:pc.localDescription.sdp});
+    $('#h-link').value=location.href.split('#')[0]+'#j='+code;
+  }catch(e){$('#h-link').value='';$('#h-status').textContent='Two-phone play is not available in this browser view. Open the hosted copy of the game in Safari.'}
+}
+async function hostAccept(){
+  try{
+    const d=await unpack($('#h-reply').value);
+    await Net.pc.setRemoteDescription({type:'answer',sdp:d.sdp});
+    $('#h-status').textContent='Connecting…';
+  }catch(e){$('#h-status').textContent='That reply code did not work. Ask your partner to copy it again.'}
+}
+async function guestJoin(raw){
+  show('s-join');$('#j-status').textContent='Building your reply…';
+  try{
+    const d=await unpack(raw);
+    const pc=newPC();pc.ondatachannel=e=>wireDC(e.channel,'guest');
+    await pc.setRemoteDescription({type:'offer',sdp:d.sdp});
+    await pc.setLocalDescription(await pc.createAnswer());await gathered(pc);
+    $('#j-reply').value=await pack({type:'answer',sdp:pc.localDescription.sdp});
+    $('#j-paste').hidden=true;$('#j-out').hidden=false;
+    $('#j-status').textContent='Waiting for the host to connect…';
+  }catch(e){$('#j-status').textContent='That invite did not work. Ask your partner for a fresh link.'}
+}
+async function shareOrCopy(text,btn,title){
+  if(navigator.share){try{await navigator.share({title:'Twin Locks',text:title,url:/^https?:/.test(text)?text:undefined});return}catch(e){if(e&&e.name==='AbortError')return}}
+  copy(text,btn);
+}
+async function copy(text,btn){
+  try{await navigator.clipboard.writeText(text);flashBtn(btn,'Copied')}
+  catch(e){const el=btn.closest('.card').querySelector('textarea');el.focus();el.select();flashBtn(btn,'Select and copy')}
+}
+function flashBtn(btn,t){const o=btn.textContent;btn.textContent=t;setTimeout(()=>btn.textContent=o,1400)}
+
+/* ---------- Client rendering ---------- */
+function show(id){document.querySelectorAll('.screen').forEach(s=>s.hidden=s.id!==id)}
+let toastT;
+function toast(f){const t=$('#toast');t.textContent=f.msg;t.className='show '+f.kind;clearTimeout(toastT);toastT=setTimeout(()=>t.className='',1800)}
+function applySnap(s){
+  s.rt=performance.now();
+  const prev=S;S=s;
+  if(s.flash&&(!prev||!prev.flash||prev.flash.k!==s.flash.k))toast(s.flash);
+  if(prev&&prev.room!==s.room)local.ans='';
+  render();
+}
+function doAct(a){
+  if(Net.mode==='guest')Net.send({t:'act',a});
+  else Host.act(me,a);
+}
+function bestTime(ms){
+  try{
+    const k='twinlocks-best',b=+localStorage.getItem(k)||0;
+    if(!b||ms<b){localStorage.setItem(k,String(Math.round(ms)));return ms}
+    return b;
+  }catch(e){return ms}
+}
+function winHTML(){
+  if(!gotBest){gotBest=true;S.best=bestTime(S.el)}
+  const canRestart=Net.mode!=='guest';
+  return `<div class="grow"><div class="stack" style="margin-top:6vh">
+    <h3>All five rooms open</h3><h1>Escaped</h1>
+    <p class="lead">You got out together.</p></div>
+    <div class="stats"><div><b>${fmt(S.el)}</b><span>Final time</span></div><div><b>+${S.pen}s</b><span>Penalties</span></div><div><b>${S.hints}</b><span>Hints</span></div></div>
+    <p class="mut">Best on this phone: ${fmt(S.best||S.el)}</p></div>
+    <button class="btn pri" id="again" ${canRestart?'':'disabled'}>${canRestart?'Play again':'Waiting for host to restart'}</button>`;
+}
+function render(){
+  if(!S)return;
+  const g=$('#s-game');if(g.hidden)show('s-game');
+  const held=document.getElementById('holdbtn');
+  if(S.done){g.innerHTML=winHTML();return}
+  const room=ROOMS[S.room],R=S.R;
+  g.innerHTML=`
+    <div class="top"><div class="pips">${ROOMS.map((r,i)=>`<i class="pip ${i<S.room?'done':i===S.room?'on':''}"></i>`).join('')}</div><div class="clock" id="clock">${fmt(S.el+performance.now()-S.rt)}</div></div>
+    <div class="sub"><span class="badge ${me==='B'?'b':''}">Player ${me}</span><span class="where">Room ${S.room+1} of ${ROOMS.length}: ${room.name}</span>${Net.mode==='solo'?`<button class="btn ghost sm" id="swap">Be Player ${me==='A'?'B':'A'}</button>`:''}</div>
+    <div class="grow">${room.view(me,R)}${S.hintText?`<div class="hintbox"><b>Hint</b>${esc(S.hintText)}</div>`:''}</div>
+    <div class="bar"><button class="btn ghost" ${A({k:'hint'})}>Hint (+30s)</button></div>
+    ${S.solved?`<div class="solved"><div class="tick">✓</div><h2>Unlocked</h2></div>`:''}`;
+  const nb=document.getElementById('holdbtn');
+  if(held&&nb){const cls=nb.className;nb.replaceWith(held);held.className=cls}
+}
+setInterval(()=>{const c=$('#clock');if(c&&S&&!S.done)c.textContent=fmt(S.el+performance.now()-S.rt)},250);
+
+/* ---------- Events ---------- */
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-a]');
+  if(t){const a=JSON.parse(t.dataset.a);if(a.k==='guess')a.v=($('#ans')||{}).value||'';doAct(a);return}
+  const id=e.target.closest('button')&&e.target.closest('button').id;
+  if(id==='swap'){me=me==='A'?'B':'A';render()}
+  else if(id==='again'){if(Net.mode==='guest')Net.send({t:'restart'});else{gotBest=false;Host.start()}}
+});
+document.addEventListener('input',e=>{if(e.target.id==='ans')local.ans=e.target.value});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='ans'){doAct({k:'guess',v:e.target.value})}});
+document.addEventListener('pointerdown',e=>{
+  if(e.target.closest('#holdbtn')&&!local.holding){local.holding=true;doAct({k:'hold',on:true})}
+});
+const release=()=>{if(local.holding){local.holding=false;if(S&&!S.done)doAct({k:'hold',on:false})}};
+['pointerup','pointercancel','touchend','touchcancel','blur'].forEach(ev=>window.addEventListener(ev,release));
+document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});
+document.addEventListener('contextmenu',e=>{if(e.target.closest('#holdbtn'))e.preventDefault()});
+
+$('#b-host').onclick=hostCreate;
+$('#b-join').onclick=()=>{show('s-join');$('#j-paste').hidden=false;$('#j-out').hidden=true;$('#j-status').textContent=''};
+$('#b-solo').onclick=()=>{Net.mode='solo';me='A';gotBest=false;show('s-game');Host.start()};
+$('#h-share').onclick=e=>shareOrCopy($('#h-link').value,e.target,'Join my escape room');
+$('#h-copy').onclick=e=>copy($('#h-link').value,e.target);
+$('#h-go').onclick=hostAccept;
+$('#j-go').onclick=()=>guestJoin($('#j-in').value);
+$('#j-share').onclick=e=>shareOrCopy($('#j-reply').value,e.target,'Reply code for Twin Locks');
+$('#j-copy').onclick=e=>copy($('#j-reply').value,e.target);
+document.querySelectorAll('.back').forEach(b=>b.onclick=()=>location.reload());
+$('#dc-back').onclick=()=>{location.hash='';location.reload()};
+
+if(!HAS_RTC){$('#net-note').hidden=false;$('#b-host').disabled=true;$('#b-join').disabled=true}
+if(/^#j=/.test(location.hash)&&HAS_RTC)guestJoin(location.hash);
+if(/[?&]debug/.test(location.search))window.__tl={Host,get S(){return S},ROOMS,mazePath};
+})();
+</script>
+</html>
